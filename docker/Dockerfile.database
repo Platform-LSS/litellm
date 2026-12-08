@@ -107,6 +107,18 @@ COPY --from=builder /root/.cache /root/.cache
 # environment that runs it as root is unaffected, so digest parity is kept.
 RUN chmod -R g+rX /root
 
+# Random-UID gate (PLAT, 2026-12-08): the same arbitrary UID also gets HOME=/ (the
+# OpenShift default), and prisma-python then does `mkdir /.cache` and dies with
+# "PermissionError: '/.cache'" before it reaches the query engine (`prisma migrate
+# status`, and the entrypoint's `prisma migrate deploy`). The launcher reads
+# PRISMA_HOME_DIR (default Path.home()), the node CLI reads XDG_CACHE_HOME, and
+# neither reads the other, so pin both to the baked-in cache. The cache is also made
+# group-writable (g=u) so a gid-0 UID can create anything the launcher needs under it.
+# This removes the need for the SITE overlay init container (sehati-iac #102/#103).
+ENV PRISMA_HOME_DIR=/root \
+    XDG_CACHE_HOME=/root/.cache
+RUN chmod -R g=u /root/.cache
+
 RUN find /app/.venv -type f -path "*/tornado/test/*" -delete && \
     find /app/.venv -type d -path "*/tornado/test" -delete
 
