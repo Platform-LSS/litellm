@@ -15,6 +15,14 @@ USER root
 COPY --from=uvbin /uv /usr/local/bin/uv
 COPY --from=uvbin /uvx /usr/local/bin/uvx
 
+# Packages from the PUBLIC Wolfi repository (2026-12-24): the pinned wolfi-base lists only https://apk.cgr.dev/chainguard, which now
+# requires credentials, so apk skipped it ("ignoring authenticated repository ... no HTTP_AUTH provided") and every package was "no such
+# package". packages.wolfi.dev/os is signed with wolfi-signing.rsa.pub, which the base image already carries; same package names.
+RUN echo https://packages.wolfi.dev/os > /etc/apk/repositories
+
+# libssl3 here too: prisma picks its engines by the libssl it finds. With only OpenSSL 4 (libssl.so.4) the build fell back to
+# debian-openssl-1.1.x, while the runtime (which keeps libssl.so.3, below) asks for debian-openssl-3.0.x, so `prisma migrate`
+# went looking for a schema engine that was never baked in and tried to download it at start.
 RUN apk add --no-cache \
     bash \
     gcc \
@@ -22,6 +30,7 @@ RUN apk add --no-cache \
     python3-dev \
     openssl \
     openssl-dev \
+    libssl3 \
     nodejs \
     npm \
     libsndfile
@@ -65,6 +74,9 @@ RUN sed -i 's/\r$//' docker/entrypoint.sh && chmod +x docker/entrypoint.sh && \
 FROM $LITELLM_RUNTIME_IMAGE AS runtime
 
 USER root
+
+# Public Wolfi repository, as in the builder stage above.
+RUN echo https://packages.wolfi.dev/os > /etc/apk/repositories
 
 # libssl3 keeps libssl.so.3 on the image: current wolfi-base ships OpenSSL 4 (libssl.so.4),
 # but the prisma query engine (debian-openssl-3.0.x) links libssl.so.3 and cannot start without it.
